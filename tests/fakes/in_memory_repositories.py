@@ -1,11 +1,13 @@
 """Repositórios em memória de posições, operações e dados de mercado (sem I/O)."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import numpy as np
 
+from domain.entities.bank_deposit import BankDeposit
 from domain.entities.fundamentals import ReitFundamentals, StockFundamentals
 from domain.entities.position import Position
 from domain.entities.savings_goal import GoalDeposit, SavingsGoal
@@ -251,3 +253,23 @@ class InMemoryBondTermsRepository:
 
     def delete_terms(self, portfolio_id: str, ticker: Ticker) -> None:
         self.saved.pop((portfolio_id, ticker), None)
+
+
+class InMemoryBankDepositRepository:
+    def __init__(self) -> None:
+        self.saved: dict[str, tuple[str, BankDeposit]] = {}
+
+    def list_deposits(self, portfolio_id: str) -> list[BankDeposit]:
+        return sorted(
+            (d for pid, d in self.saved.values() if pid == portfolio_id),
+            key=lambda d: d.applied_on,
+        )
+
+    def add_deposit(self, user_id: str, portfolio_id: str, deposit: BankDeposit) -> str:
+        deposit_id = f"dep-{len(self.saved) + 1}"
+        self.saved[deposit_id] = (portfolio_id, replace(deposit, id=deposit_id))
+        return deposit_id
+
+    def delete_deposit(self, portfolio_id: str, deposit_id: str) -> None:
+        if deposit_id in self.saved and self.saved[deposit_id][0] == portfolio_id:
+            del self.saved[deposit_id]

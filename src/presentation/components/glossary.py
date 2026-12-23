@@ -13,7 +13,9 @@ from decimal import Decimal
 
 import numpy as np
 
+from domain.entities.bank_deposit import BankDeposit, DepositKind
 from domain.services import metrics as m
+from domain.services.bank_deposit import redemption as deposit_redemption
 from domain.services.contribution_decision import Candidate, final_score, quant_scores
 from domain.services.mark_to_market import mark_to_market
 from domain.services.optimization import (
@@ -222,6 +224,25 @@ def _ex_mark_to_market() -> str:
         f"- Diferença: **{format_brl(result.difference)}**: a taxa subiu, a marcação está "
         "contra. Vender realiza essa perda; levando até 2031 o título paga os 13% "
         "contratados (R$ 2.000 no vencimento)."
+    )
+
+
+def _ex_bank_deposit() -> str:
+    deposit = BankDeposit(
+        DepositKind.CDB, "Banco X", Decimal("110"), Decimal("10000"), date(2025, 1, 2)
+    )
+    late = deposit_redemption(deposit, Decimal("11500"), date(2026, 1, 2))
+    early = deposit_redemption(deposit, Decimal("10040"), date(2025, 1, 14))
+    return (
+        "CDB de R$ 10.000 a 110% do CDI.\n\n"
+        f"- Resgate após {late.days} dias, valendo R$ 11.500: IR de "
+        f"{format_ratio_as_pct(float(late.income_tax_rate))} sobre R$ 1.500 = "
+        f"**{format_brl(late.income_tax)}**; líquido **{format_brl(late.net_value)}**.\n"
+        f"- Resgate após {early.days} dias, valendo R$ 10.040: IOF de "
+        f"{format_ratio_as_pct(float(early.iof_rate))} do rendimento = "
+        f"**{format_brl(early.iof)}**; IR de 22,5% sobre o que sobra = "
+        f"**{format_brl(early.income_tax)}**; líquido **{format_brl(early.net_value)}**.\n"
+        "- A mesma aplicação em LCI ou LCA não paga IR."
     )
 
 
@@ -486,6 +507,25 @@ DOCS: tuple[MetricDoc, ...] = (
         "hoje (o empate). Diferença negativa: vender realiza perda; levando até o fim, a "
         "taxa contratada é garantida. Não considera IR nem custos.",
         _ex_mark_to_market,
+    ),
+    MetricDoc(
+        "bank_deposit_taxes",
+        "Renda fixa",
+        "CDB, LCI e LCA: rendimento, impostos e FGC",
+        "Valor corrigido pelo CDI diário × % contratado. No resgate: IOF nos primeiros 29 "
+        "dias e IR regressivo (22,5% a 15%); LCI e LCA são isentas de IR.",
+        r"V = P \prod_d \left(1 + CDI_d \cdot \frac{pct}{100}\right),\quad "
+        r"IR = (V - P - IOF) \cdot a(dias)",
+        "IR pela tabela regressiva (dias corridos desde a aplicação): até 180 dias 22,5%; "
+        "181 a 360 dias 20%; 361 a 720 dias 17,5%; acima de 720 dias 15%. IOF regressivo "
+        "sobre o rendimento: 96% no 1º dia caindo até zero no 30º. FGC: até R$ 250 mil por "
+        "CPF e por instituição (conglomerado), principal + rendimento, e R$ 1 milhão por "
+        "CPF a cada 4 anos.",
+        "Antes de resgatar, veja se a alíquota está perto de cair (a data aparece no card). "
+        "Para comparar com uma LCI/LCA isenta, divida a taxa dela por (1 − alíquota do "
+        "IR): 95% do CDI isento equivalem a 122,6% do CDI num CDB a 22,5%. Mantenha cada "
+        "banco abaixo de R$ 250 mil para ficar coberto pelo FGC.",
+        _ex_bank_deposit,
     ),
     MetricDoc(
         "quant_score",

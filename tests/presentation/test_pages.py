@@ -4,6 +4,7 @@ Garante que as páginas executam sem exceção e mostram o conteúdo esperado: t
 KPIs e gráficos. Não substitui olhar a tela, mas pega erros de execução e de dados.
 """
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -382,3 +383,25 @@ def test_esqueci_minha_senha_com_codigo(monkeypatch: pytest.MonkeyPatch) -> None
     assert client.auth.new_password == "nova-senha-1"
     assert at.session_state["user_id"] == "user-1"
     assert "recovery_email" not in at.session_state
+
+
+def test_renda_fixa_bancaria_na_carteira() -> None:
+    at = _run(_carteira)
+    assert any(s.value == "Renda fixa bancária" for s in at.subheader)
+    fields = {t.label: t for t in at.text_input}
+    fields["Banco emissor"].set_value("Banco Inter")
+    numbers = {n.label: n for n in at.number_input}
+    numbers["% do CDI"].set_value(110.0)
+    numbers["Valor aplicado (R$)"].set_value(260000.0)
+    dates = {d.label: d for d in at.date_input}
+    dates["Data da aplicação"].set_value(date(2026, 1, 5))
+    # O botão "Adicionar" da lista de desejos vem antes; o da aplicação é o último.
+    [b for b in at.button if b.label == "Adicionar"][-1].click()
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("CDB Banco Inter adicionado" in s.value for s in at.success)
+    captions = [c.value for c in at.caption]
+    assert "IR no resgate" in captions and "IOF no resgate" in captions
+    assert any(m.label == "Líquido se resgatar hoje" for m in at.metric)
+    # R$ 260 mil num banco só: passa do limite do FGC.
+    assert any("FGC" in w.value and "sem cobertura" in w.value for w in at.warning)
