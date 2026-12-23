@@ -12,7 +12,7 @@ from application.dtos.portfolio import (
 )
 from domain.exceptions import DomainError
 from domain.value_objects.asset_class import AssetClass
-from presentation.components import cache
+from presentation.components import bank_deposit_panel, cache
 from presentation.components.formatting import (
     format_brl,
     format_number,
@@ -272,5 +272,6 @@ def render(ctx: PageContext) -> None:
     view = ctx.container.list_positions.execute(ctx.portfolio_id)
     _positions_table(view)
     _watchlist(ctx, view)
+    bank_deposit_panel.render(ctx)
     _import_form(ctx)
     _edit_form(ctx, view)

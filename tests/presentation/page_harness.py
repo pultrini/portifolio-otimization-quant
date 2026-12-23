@@ -22,6 +22,7 @@ from tests.fakes.in_memory_repositories import (
     FakeFundamentalsRepository,
     FakeMarketDataRepository,
     FakeTreasuryRepository,
+    InMemoryBankDepositRepository,
     InMemoryBondTermsRepository,
     InMemoryChecklistRepository,
     InMemoryPositionRepository,
@@ -95,6 +96,7 @@ def build_container() -> tuple[Container, str]:
         goals=InMemorySavingsGoalRepository(),
         treasury=FakeTreasuryRepository(TREASURY_QUOTES),
         bond_terms=InMemoryBondTermsRepository(),
+        bank_deposits=InMemoryBankDepositRepository(),
     )
 
     portfolio = portfolios.create_portfolio("user-1", "Principal")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, Decimal
+from typing import Protocol
 
 import numpy as np
 
@@ -165,6 +166,12 @@ class OptimizePortfolio:
         )
 
 
+class BankDepositValuation(Protocol):
+    """O que a alocação precisa da renda fixa bancária: o valor bruto total de hoje."""
+
+    def total_by_class_value(self, portfolio_id: str) -> Decimal: ...
+
+
 class SuggestContribution:
     """Delta da alocação atual vs. alvo por classe, com sugestão de aporte."""
 
@@ -173,10 +180,13 @@ class SuggestContribution:
         portfolios: PortfolioRepository,
         positions: PositionRepository,
         market_data: MarketDataRepository,
+        bank_deposits: BankDepositValuation | None = None,
     ) -> None:
         self._portfolios = portfolios
         self._positions = positions
         self._market_data = market_data
+        # CDB, LCI, LCA...: entram na Renda Fixa Brasil pelo valor bruto de hoje.
+        self._bank_deposits = bank_deposits
 
     def execute(self, request: ContributionRequest) -> ContributionPlan:
         """Valoriza as posições por classe e distribui o aporte.
@@ -204,6 +214,12 @@ class SuggestContribution:
             current[position.asset_class] = (
                 current.get(position.asset_class, Money.zero()) + price * position.quantity
             )
+
+        if self._bank_deposits is not None:
+            deposits = self._bank_deposits.total_by_class_value(request.portfolio_id)
+            if deposits > 0:
+                fixed = AssetClass.BR_FIXED_INCOME
+                current[fixed] = current.get(fixed, Money.zero()) + Money.brl(deposits)
 
         plan = suggest_contribution(
             current, profile, Money.brl(request.amount), request.allow_sales

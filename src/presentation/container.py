@@ -8,6 +8,11 @@ from dataclasses import dataclass
 
 from supabase import Client
 
+from application.use_cases.bank_deposits import (
+    AddBankDeposit,
+    DeleteBankDeposit,
+    ListBankDeposits,
+)
 from application.use_cases.contribution import (
     ExecuteContribution,
     GetChecklist,
@@ -44,6 +49,7 @@ from application.use_cases.positions import (
 )
 from application.use_cases.save_allocation_targets import SaveAllocationTargets
 from application.use_cases.trades import ListTrades, RegisterTrade
+from domain.repositories.bank_deposit_repository import BankDepositRepository
 from domain.repositories.fundamentals_repository import (
     ChecklistRepository,
     FundamentalsRefresher,
@@ -66,6 +72,9 @@ from infrastructure.market_data.fundamentals_clients import CvmClient, YahooFund
 from infrastructure.persistence.parquet_fundamentals_repository import ParquetFundamentalsRepository
 from infrastructure.persistence.parquet_market_data_repository import ParquetMarketDataRepository
 from infrastructure.persistence.parquet_treasury_repository import ParquetTreasuryRepository
+from infrastructure.persistence.supabase_bank_deposit_repository import (
+    SupabaseBankDepositRepository,
+)
 from infrastructure.persistence.supabase_bond_terms_repository import SupabaseBondTermsRepository
 from infrastructure.persistence.supabase_checklist_repository import SupabaseChecklistRepository
 from infrastructure.persistence.supabase_portfolio_repository import SupabasePortfolioRepository
@@ -113,6 +122,9 @@ class Container:
     register_deposit: RegisterDeposit
     undo_deposit: UndoDeposit
     mark_to_market: GetMarkToMarket
+    list_bank_deposits: ListBankDeposits
+    add_bank_deposit: AddBankDeposit
+    delete_bank_deposit: DeleteBankDeposit
     save_bond_terms: SaveBondTerms
 
 
@@ -129,6 +141,7 @@ def assemble(
     goals: SavingsGoalRepository,
     treasury: TreasuryRepository,
     bond_terms: BondTermsRepository,
+    bank_deposits: BankDepositRepository,
 ) -> Container:
     """Liga os use cases a quaisquer implementações dos contratos do domínio.
 
@@ -136,7 +149,10 @@ def assemble(
     container com repositórios em memória.
     """
     register_trade = RegisterTrade(positions, trades, fundamentals)
-    suggest_contribution = SuggestContribution(portfolios, positions, market_data)
+    list_bank_deposits = ListBankDeposits(bank_deposits, market_data)
+    suggest_contribution = SuggestContribution(
+        portfolios, positions, market_data, list_bank_deposits
+    )
     return Container(
         list_portfolios=ListPortfolios(portfolios),
         create_portfolio=CreatePortfolio(portfolios),
@@ -172,6 +188,9 @@ def assemble(
         undo_deposit=UndoDeposit(goals),
         mark_to_market=GetMarkToMarket(positions, treasury, bond_terms),
         save_bond_terms=SaveBondTerms(positions, treasury, bond_terms),
+        list_bank_deposits=list_bank_deposits,
+        add_bank_deposit=AddBankDeposit(bank_deposits),
+        delete_bank_deposit=DeleteBankDeposit(bank_deposits),
     )
 
 
@@ -192,4 +211,5 @@ def build_container(client: Client, settings: Settings) -> Container:
         goals=SupabaseSavingsGoalRepository(client),
         treasury=ParquetTreasuryRepository(settings.data_dir),
         bond_terms=SupabaseBondTermsRepository(client),
+        bank_deposits=SupabaseBankDepositRepository(client),
     )
