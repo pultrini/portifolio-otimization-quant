@@ -32,6 +32,13 @@ Carteira) e é disparado sozinho quando uma importação precisa de cotação. O
 do checklist (balanços no Yahoo, cadastro e informes de FII na CVM) são atualizados pelo
 botão **Atualizar fundamentos** na Alocação Alvo.
 
+## Recuperar a senha
+
+Na tela de entrada, **Esqueci minha senha** envia um código ao e-mail da conta; o código
+e a nova senha são digitados no próprio app. Para o e-mail trazer o código, o modelo
+**Reset Password** do Supabase (Authentication → Email Templates) precisa incluir
+`{{ .Token }}`.
+
 ## Importando a carteira
 
 Cole na página **Carteira → Importar posições**, uma posição por linha

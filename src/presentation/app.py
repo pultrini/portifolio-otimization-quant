@@ -32,6 +32,10 @@ from presentation.pages import (
 logger = logging.getLogger(__name__)
 
 SESSION_CONTAINER = "container"
+# E-mail para o qual o código de recuperação foi enviado (etapa 2 do "Esqueci a senha").
+SESSION_RECOVERY_EMAIL = "recovery_email"
+# Mínimo padrão do Supabase Auth; checado antes para a mensagem sair em português.
+MIN_PASSWORD_LENGTH = 6
 
 
 def _start_session(client: Client, user_id: str, access_token: str) -> None:
@@ -70,6 +74,8 @@ def _auth_page(client: Client) -> None:
             st.error("Não foi possível entrar. Verifique e-mail e senha.")
         else:
             st.rerun()
+    with login_tab:
+        _password_recovery(client)
 
     with signup_tab, st.form("signup"):
         new_email = st.text_input("E-mail", key="signup_email")
@@ -88,6 +94,78 @@ def _auth_page(client: Client) -> None:
             st.rerun()
         # Com confirmação de e-mail ativa, a sessão só existe depois do clique no link.
         st.success("Conta criada. Confirme o e-mail e depois entre.")
+
+
+def _password_recovery(client: Client) -> None:
+    """Recuperação de senha por código enviado ao e-mail, sem sair do app.
+
+    Etapa 1: o Supabase envia o e-mail de recuperação (reset_password_for_email).
+    Etapa 2: o código de 6 dígitos do e-mail é validado como OTP do tipo "recovery",
+    o que abre uma sessão do usuário; com ela, a nova senha é gravada (update_user) e
+    o usuário já entra no app. Usar o código, e não o link, evita depender da URL de
+    redirecionamento: o app roda localmente em qualquer porta.
+
+    O e-mail só traz o código se o modelo "Reset Password" do Supabase incluir
+    {{ .Token }} (Authentication -> Email Templates).
+    """
+    pending = st.session_state.get(SESSION_RECOVERY_EMAIL)
+    with st.expander("Esqueci minha senha", expanded=pending is not None):
+        if pending is None:
+            with st.form("recovery_request"):
+                email = st.text_input("E-mail da conta", key="recovery_email_input")
+                sent = st.form_submit_button("Enviar código")
+            if sent and email.strip():
+                try:
+                    client.auth.reset_password_for_email(email.strip())
+                except Exception:
+                    # Falha de rede ou limite de envio; não diz se o e-mail existe.
+                    logger.exception("Falha ao pedir recuperação de senha")
+                    st.error("Não foi possível enviar o código agora. Tente de novo.")
+                    return
+                st.session_state[SESSION_RECOVERY_EMAIL] = email.strip()
+                st.rerun()
+            return
+
+        # Mesma mensagem para e-mail cadastrado ou não: não revela quem tem conta.
+        st.info(f"Se {pending} tiver conta, enviamos um código. Ele vale por pouco tempo.")
+        with st.form("recovery_confirm"):
+            code = st.text_input("Código do e-mail", max_chars=10)
+            new_password = st.text_input("Nova senha", type="password")
+            repeat = st.text_input("Repita a nova senha", type="password")
+            confirmed = st.form_submit_button("Trocar senha e entrar", type="primary")
+        if st.button("Usar outro e-mail"):
+            st.session_state.pop(SESSION_RECOVERY_EMAIL, None)
+            st.rerun()
+        if not confirmed:
+            return
+        if len(new_password) < MIN_PASSWORD_LENGTH:
+            st.error(f"A senha precisa de pelo menos {MIN_PASSWORD_LENGTH} caracteres.")
+            return
+        if new_password != repeat:
+            st.error("As senhas não conferem.")
+            return
+        try:
+            result = client.auth.verify_otp(
+                {"email": pending, "token": code.strip(), "type": "recovery"}
+            )
+            if result.session is None or result.user is None:
+                raise ValueError("Código sem sessão.")
+        except Exception:
+            logger.exception("Código de recuperação recusado")
+            st.error("Código inválido ou expirado. Peça um novo código.")
+            return
+        try:
+            client.auth.update_user({"password": new_password})
+        except Exception:
+            logger.exception("Falha ao gravar a nova senha")
+            st.error(
+                "Não foi possível gravar a nova senha (ela pode ser fraca ou igual à "
+                "anterior). Tente outra."
+            )
+            return
+        st.session_state.pop(SESSION_RECOVERY_EMAIL, None)
+        _start_session(client, result.user.id, result.session.access_token)
+        st.rerun()
 
 
 def _sign_out(client: Client) -> None:
@@ -128,7 +206,12 @@ def main() -> None:
     client: Client = st.session_state[SESSION_CLIENT]
 
     if SESSION_USER not in st.session_state:
-        _auth_page(client)
+        # Sem st.navigation, o Streamlit lista sozinho os arquivos de pages/ na barra
+        # lateral (e deixa abri-los sem login). Uma navegação oculta só com o login evita.
+        st.navigation(
+            [st.Page(lambda: _auth_page(client), title="Entrar", url_path="entrar")],
+            position="hidden",
+        ).run()
         return
 
     if SESSION_CONTAINER not in st.session_state:
@@ -142,8 +225,14 @@ def main() -> None:
             _sign_out(client)
 
     if selected is None:
-        st.title("Otimização de Portfólio")
-        st.info("Crie sua primeira carteira na barra lateral.")
+
+        def first_portfolio() -> None:
+            st.title("Otimização de Portfólio")
+            st.info("Crie sua primeira carteira na barra lateral.")
+
+        st.navigation(
+            [st.Page(first_portfolio, title="Início", url_path="inicio")], position="hidden"
+        ).run()
         return
 
     # O guia não depende da carteira; é criado antes para os links das outras páginas.
