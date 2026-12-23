@@ -304,3 +304,81 @@ def test_marcacao_a_mercado_na_aba_de_renda_fixa() -> None:
     assert sale.value == "R$ 1.111,58"
     # Taxa subiu de 13% para 15,47%: marcação contra, levar até o fim garante os 13%.
     assert any("Marcação contra" in i.value for i in at.info)
+
+
+class _FakeAuth:
+    """Supabase Auth falso: código válido é 123456; registra o que o app pediu."""
+
+    def __init__(self) -> None:
+        self.sent_to: list[str] = []
+        self.new_password: str | None = None
+
+    def reset_password_for_email(self, email: str) -> None:
+        self.sent_to.append(email)
+
+    def verify_otp(self, params: dict[str, str]) -> object:
+        from types import SimpleNamespace
+
+        if params["token"] != "123456" or params["type"] != "recovery":
+            raise ValueError("Token has expired or is invalid")
+        return SimpleNamespace(
+            session=SimpleNamespace(access_token="jwt"), user=SimpleNamespace(id="user-1")
+        )
+
+    def update_user(self, attributes: dict[str, str]) -> None:
+        self.new_password = attributes["password"]
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.auth = _FakeAuth()
+        self.postgrest = SimpleNamespace(auth=lambda token: None)
+
+
+def test_esqueci_minha_senha_com_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPABASE_URL", "https://exemplo.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "chave-de-teste")
+    from tests.presentation.page_harness import build_container
+
+    client = _FakeClient()
+    container, portfolio_id = build_container()
+    at = AppTest.from_file(str(APP), default_timeout=TIMEOUT)
+    at.session_state["supabase_client"] = client
+    at.session_state["container"] = container
+    at.session_state["portfolio_id"] = portfolio_id
+    at.run()
+    assert any(e.label == "Esqueci minha senha" for e in at.expander)
+
+    # Etapa 1: pede o código para o e-mail.
+    at.text_input(key="recovery_email_input").set_value(" eu@exemplo.com ")
+    next(b for b in at.button if b.label == "Enviar código").click()
+    at.run()
+    assert client.auth.sent_to == ["eu@exemplo.com"]
+    assert any("enviamos um código" in i.value for i in at.info)
+
+    def confirm(code: str, password: str, repeat: str) -> None:
+        fields = {t.label: t for t in at.text_input}
+        fields["Código do e-mail"].set_value(code)
+        fields["Nova senha"].set_value(password)
+        fields["Repita a nova senha"].set_value(repeat)
+        next(b for b in at.button if b.label == "Trocar senha e entrar").click()
+        at.run()
+
+    # Validações antes de chamar o Supabase.
+    confirm("123456", "abc", "abc")
+    assert any("pelo menos 6" in e.value for e in at.error)
+    confirm("123456", "nova-senha-1", "outra")
+    assert any("não conferem" in e.value for e in at.error)
+    # Código errado: mensagem genérica, senha não é gravada.
+    confirm("000000", "nova-senha-1", "nova-senha-1")
+    assert any("Código inválido ou expirado" in e.value for e in at.error)
+    assert client.auth.new_password is None
+
+    # Código certo: grava a senha e entra no app.
+    confirm("123456", "nova-senha-1", "nova-senha-1")
+    assert not at.exception, [e.value for e in at.exception]
+    assert client.auth.new_password == "nova-senha-1"
+    assert at.session_state["user_id"] == "user-1"
+    assert "recovery_email" not in at.session_state
