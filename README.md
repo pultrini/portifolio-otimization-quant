@@ -83,6 +83,11 @@ variável aparecem com o botão **Mover para a classe imobiliária** na página 
 - **Carteira**: posições valorizadas a mercado, importação, edição de preço médio e, em
   **Editar ou remover posição**, o questionário de importância de cada ativo (inclusive
   os da lista de desejos) e o peso das respostas.
+- **Renda fixa bancária** (na Carteira): CDB, RDB, LC, LCI e LCA pós-fixados. Informe
+  banco emissor, % do CDI, valor e data da aplicação; o app mostra valor bruto pelo CDI
+  diário, rentabilidade comparada ao CDI, IOF e IR de um resgate hoje (tabela regressiva;
+  LCI/LCA isentas), quando a alíquota cai e avisa quando um banco passa do limite do FGC
+  (R$ 250 mil por CPF e instituição). Entra na Alocação Alvo como Renda Fixa Brasil.
 - **Operações**: registro de compras e vendas por estratégia; o preço médio é recalculado.
 - **Alocação Alvo**: perfil por classe (soma 100%), atual × alvo e sugestão de aporte.
 - **Métricas por Estratégia**: retorno, risco (VaR/CVaR), Sharpe, Sortino, Calmar, Beta,
